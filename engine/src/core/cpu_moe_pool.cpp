@@ -171,6 +171,7 @@ CpuMoeActivationPlan plan_cpu_moe_activation(const CpuMoeActivationInput& in) no
         p.self_calibrate = false;
         p.override_auto_devhits = false;
         p.initial_pcie_frac = 0.0;
+        p.class_device_hits_taken = true;
         p.reason = "STRATA_VERIFY_DEVICE_HITS=1 is this card's default (GPU hits + CPU misses)";
         return p;
     }

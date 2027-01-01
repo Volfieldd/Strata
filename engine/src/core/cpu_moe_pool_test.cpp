@@ -305,17 +305,23 @@ int main() {
         in.class_device_hits = true;
         auto p = plan_cpu_moe_activation(in);
         CHECK(!p.dormant && p.cpu_miss_enabled && !p.self_calibrate && !p.override_auto_devhits);
-        CHECK(near(p.initial_pcie_frac, 0.0));
+        CHECK(near(p.initial_pcie_frac, 0.0) && p.class_device_hits_taken);
 
         auto q = in;
         q.pool_frac = 0.615;           // the smallest cache where it measured faster
         p = plan_cpu_moe_activation(q);
-        CHECK(p.cpu_miss_enabled && !p.self_calibrate && near(p.initial_pcie_frac, 0.0));
+        CHECK(p.cpu_miss_enabled && !p.self_calibrate && near(p.initial_pcie_frac, 0.0) && p.class_device_hits_taken);
+
+        q = in;
+        q.class_device_hits = false;
+        q.user_device_hits = true;     // the user's own switch: rule 5, not the class rule
+        p = plan_cpu_moe_activation(q);
+        CHECK(near(p.initial_pcie_frac, 0.0) && !p.self_calibrate && !p.class_device_hits_taken);
 
         q = in;
         q.pool_frac = 0.39;            // measured slower there (and at 0.17): the spill plan keeps its PCIe share
         p = plan_cpu_moe_activation(q);
-        CHECK(p.cpu_miss_enabled && p.self_calibrate && p.override_auto_devhits && p.initial_pcie_frac >= 0.10);
+        CHECK(p.cpu_miss_enabled && p.self_calibrate && p.override_auto_devhits && p.initial_pcie_frac >= 0.10 && !p.class_device_hits_taken);
 
         q = in;
         q.cpu_workers = 6;             // fewer workers than it was measured with

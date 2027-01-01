@@ -68,7 +68,7 @@ struct CpuMoeActivationInput {
     bool   pcie_capable        = true;  ///< false when host experts are not PCIe-DMA-accessible (e.g. SYCL xe without --stream-experts)
     bool   user_device_hits    = false; ///< true ONLY when user explicitly set STRATA_VERIFY_DEVICE_HITS
     bool   auto_device_hits    = false; ///< true when per-arch defaults auto-injected STRATA_VERIFY_DEVICE_HITS=1
-    bool   class_device_hits   = false; ///< true when that default is the 16 GiB AD103 one (nv_defaults.hpp: device_hits_spill_default_card), native pack, one card
+    bool   class_device_hits   = false; ///< true when that default is the 16 GiB AD103 one (nv_defaults.hpp: device_hits_spill_default_card) and the run can plan its hits on the card
     bool   pcie_frac_old       = false; ///< STRATA_PCIE_FRAC_DEFAULT=old
     bool   k_rule_on           = true;  ///< pcie_k_rule_default(...)
     bool   hip_build           = false;
@@ -84,6 +84,7 @@ struct CpuMoeActivationPlan {
     bool   override_auto_devhits = false; ///< true when spill on >16 GiB card yields auto-injected DEVICE_HITS to hybrid CPU+PCIe
     double initial_pcie_frac     = 0.0;   ///< initial PCIe share [0.0 .. 1.0] (0.0 = 100% CPU, 1.0 = 100% GPU PCIe DMA)
     int    worker_override       = 0;     ///< > 0 when STRATA_CPU_EXPERTS=N overrides worker count
+    bool   class_device_hits_taken = false; ///< true when the 16 GiB AD103 class default decided the plan (rule 7b)
     const char* reason           = "resident";
 };
 

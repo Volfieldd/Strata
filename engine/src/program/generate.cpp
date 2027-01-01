@@ -7894,6 +7894,14 @@ int main(int argc, char** argv) {
         const char* e = ::strata::program::RuntimeConfig::value("STRATA_PCIE_BALANCE");
         return !pcie_given && native_pack && !multi_gpu && o.batch <= 0 && e != nullptr && std::strcmp(e, "1") == 0;
     };
+    // The 16 GiB AD103 default of STRATA_VERIFY_DEVICE_HITS (nv_defaults.hpp: device_hits_spill_default_card) is planned for only in the run
+    // it was measured in (docs/RTX4080S_16GB.md): one card, a native pack, no batch slots, and none of the switches that keep the window
+    // from planning its hits on the card.  The serve and generate paths add what is known later (helper cards, a peer tier, the swap space).
+    auto class_device_hits_run = [&]() {
+        const char* ps = ::strata::program::RuntimeConfig::value("STRATA_PCIE_START");
+        return class_device_hits_env && native_pack && !pcie_given && !multi_gpu && o.layer_split.empty() && o.peer_device < 0 &&
+               o.batch <= 0 && !o.spec_split && !pcie_balance() && !(ps != nullptr && std::strcmp(ps, "old") == 0);
+    };
     // the canonical Q2_0 pack's CPU kernels are AVX-512 only; a native pack runs on AVX2 CPUs as well
     if (!native_pack) {
         // #2347: an NVFP4 / i-quant / Unsloth pack IS a native pack and runs on an AVX2 CPU (its rows have AVX2
@@ -23703,7 +23711,9 @@ int main(int argc, char** argv) {
         moe_in.user_device_hits   = user_device_hits_env && (::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS") != nullptr &&
                                     std::atoi(::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS")) != 0);
         moe_in.auto_device_hits   = auto_device_hits_env;
-        moe_in.class_device_hits  = class_device_hits_env && native_pack && o.layer_split.empty() && o.peer_device < 0;
+        moe_in.class_device_hits  = class_device_hits_run() && d_res != nullptr && stages.empty() && !peer.valid() && !remote_opt &&
+                                    drive.d.remote_count == 0 && !o.adapt_async && o.pipeline_windows <= 0 && !adapt_overlap() &&
+                                    fs_swap == nullptr;
         moe_in.pcie_frac_old      = pfd_old_serve;
         moe_in.k_rule_on          = k_rule_serve;
 #if defined(STRATA_USE_HIP)
@@ -43410,13 +43420,15 @@ int main(int argc, char** argv) {
             cli_in.user_device_hits   = user_device_hits_env && (::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS") != nullptr &&
                                         std::atoi(::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS")) != 0);
             cli_in.auto_device_hits   = auto_device_hits_env;
-            cli_in.class_device_hits  = class_device_hits_env && native_pack && o.layer_split.empty() && o.peer_device < 0;
+            cli_in.class_device_hits  = class_device_hits_run() && d_res != nullptr && drive.d.peer == nullptr &&
+                                        drive.d.remote_count == 0 && drive.d.fs == nullptr;
             cli_in.k_rule_on          = strata::pcie_k_rule_default(spill_discrete_gpu(), strata::qwen_defaults_026(),
                                                                     ::strata::program::RuntimeConfig::value("STRATA_PCIE_K_RULE"));
             cli_in.fallback_pcie_frac = o.pcie_frac;
             cli_in.thr.share_ceiling  = pcie_share_max();
             const auto cli_plan = strata::core::plan_cpu_moe_activation(cli_in);
             if (!cli_plan.dormant && !pcie_given) o.pcie_frac = cli_plan.initial_pcie_frac;
+            if (cli_plan.class_device_hits_taken) o.pcie_frac_auto = false;   // as the user's own switch leaves it
         }
         drive.d.pcie_num = (int) (o.pcie_frac * 256.0 + 0.5);
         if (drive.d.pcie_num < 0) drive.d.pcie_num = 0;
