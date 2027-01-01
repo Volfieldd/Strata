@@ -80,6 +80,19 @@ int main() {
         check_dt("/models/trunk40.gguf", q8_pack, false, false, false);  // M1-M4 resident UD-Q8_K_XL -> OFF!
         check_dt("/models/trunk40.gguf", iq2s_pack, false, false, false);// M1-M4 resident IQ2_S -> OFF!
         check_dt("/models/trunk40.gguf", iq4xs_pack, true, false, true); // Streaming IQ4_XS -> ON!
+        check_dt("/models/trunk40.gguf", iq4xs_pack, false, false, false); // M2-M4 resident IQ4_XS -> OFF (not measured)
+        auto check_m1 = [&](const std::vector<int>& dt, bool st, bool exp) {
+            if (f16_auto_for_dtypes("/models/trunk40.gguf", dt, st, false, true) != exp) {
+                std::printf("FAIL f16_auto_for_dtypes(M1, type %d, stream=%d), want %d\n", dt[0], (int) st, (int) exp);
+                ++fail;
+            }
+        };
+        check_m1(iq4xs_pack, false, true);   // M1 resident IQ4_XS -> ON
+        check_m1(q4k_mix, false, true);      // the M1-M4 rule still holds
+        check_m1(q8_pack, false, false);
+        check_m1(iq2s_pack, false, false);
+        check_m1(q4k_mix, true, false);      // streaming is unchanged
+        check_m1(iq4xs_pack, true, true);
     }
 
     std::printf("f16_auto_test: %s (%d failed)\n", fail == 0 ? "PASS" : "FAIL", fail);
