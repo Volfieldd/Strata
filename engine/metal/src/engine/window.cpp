@@ -208,13 +208,24 @@ struct QsaArgs { uint32_t pos0, pos_base, max_cells, n_tok; float eps; };
 struct GlueArgs { uint32_t n, n_tok, n_embd, topk; };
 struct ArgArgs { uint32_t n_vocab, parts; };
 // the routed gate/up's i-quant grids from constant memory (QUANT_CTAB, function constant 23 of quant.metal): bitwise
-// the threadgroup copy's values, 3-7% faster on the M5 Max; STRATA_METAL_CTAB=0 turns it off
+// the threadgroup copy's values, 3-7% faster on the M5 Max; STRATA_METAL_CTAB=0 turns it off, =1 forces it on
+// The M1 generation (Apple7, set at the window's init): off, the threadgroup copy is the faster one there.
+bool g_apple7 = false;
 bool metal_ctab() {
     static const bool on = [] {
         const char* e = std::getenv("STRATA_METAL_CTAB");
-        return !(e && std::string(e) == "0");
+        return e ? std::string(e) != "0" : !g_apple7;
     }();
     return on;
+}
+// the gate/up expert tile of the M1 generation, lanes a row / rows a lane (4 simdgroups): the 32-lane default leaves an M1
+// core waiting.  expert_parity --bench --sweep on an M1 Pro (14 cores), us a layer, default -> this tile: IQ4_XS 407 -> 163..202
+// at 2 tokens, 198..217 -> 86..104 at 1; Q5_K (the in-file draft layer's experts) 211 -> 155 at 1.  Types not measured there
+// keep the caller's tile.
+void apple7_gu_tile(int type, int& gl, int& gr) {
+    if (!g_apple7) return;
+    if (type == ref::IQ4_XS) { gl = 8; gr = 2; }
+    else if (type == ref::Q5_K) { gl = 8; gr = 1; }
 }
 // STRATA_METAL_F16=1: use gemv16 for eligible dense GEMVs in decode windows and, unless
 // STRATA_METAL_MTP_F16=0, the MTP drafter. The writers also prepare half planes (function constant 25); gemv16 decodes
@@ -1528,6 +1539,7 @@ bool Window::init(const strata::core::ModelGeometry& g, strata::core::SessionSta
             rot_ = true;
         }
     }
+    g_apple7 = cx_->has_family_apple(7) && !cx_->has_family_apple(8);
 #if defined(STRATA_Q4_LITE)
     stream_ = sx_stream_ ? false : ExpertStream::wanted(f_, *cx_, max_cells);
     {
@@ -1537,7 +1549,7 @@ bool Window::init(const strata::core::ModelGeometry& g, strata::core::SessionSta
             if (const gguf::Tensor* g = f_.find("blk." + std::to_string(l) + ".ffn_gate_exps.weight"))
                 exp_types.push_back((int) g->type);
         }
-        g_f16_auto = !sx_on_ && f16_auto_for_dtypes(f_.path, exp_types, stream_, m5_layout());
+        g_f16_auto = !sx_on_ && f16_auto_for_dtypes(f_.path, exp_types, stream_, m5_layout(), g_apple7);
     }
 #else
     stream_ = ExpertStream::wanted(f_, *cx_);
@@ -2918,6 +2930,7 @@ void Window::layer(std::vector<mtl::Dispatch>& ds, int l, int ntok, int64_t pos0
         // 24-36 GB/s, mac-kern 513fc615)
         const bool m4 = !m5_layout();
         if (m4 && tg_.type == ref::Q6_K) { gl = 16; gr = 1; gs = 4; }
+        apple7_gu_tile(tg_.type, gl, gr);
         int dl = dq2 || (m4 && td.type == ref::Q8_0) ? 8 : 4,
             dr = dq2 || (m4 && (td.type == ref::Q8_0 || td.type == ref::Q5_1 || td.type == ref::Q5_0 || td.type == ref::Q6_K)) ? 1 : 2;
         bool gu_user_ov = false, dn_user_ov = false;
@@ -5391,7 +5404,9 @@ void Window::mtp_encode(std::vector<mtl::Dispatch>& ds, const mtl::Buffer& srcR,
         a.d_stride = (uint64_t) a.d_row * N;
         a.n_embd = N; a.n_ff = NFF; a.n_tok = 1; a.topk = TOPK; a.n_expert = NEXP;   // (the draft layer: its own 512 experts)
         const bool dq2 = td.type == ref::Q2_0;
-        const int gl = 32, gr = 1, gs = 4, ds_ = 4;
+        int gl = 32, gr = 1;
+        const int gs = 4, ds_ = 4;
+        apple7_gu_tile(tgu.type, gl, gr);
         // the down tile: Q2_0 8,1; else 4,2 - but on the M4 (no M5 layout) Q5_1 4,1 and Q8_0 8,1 (4,2 spills there:
         // 24-36 GB/s, mac-kern 513fc615)
         const bool m4 = !m5_layout();
@@ -5884,7 +5899,9 @@ void Window::mtp_encode_batch(std::vector<mtl::Dispatch>& ds, const mtl::Buffer&
         a.d_stride = (uint64_t) a.d_row * N;
         a.n_embd = N; a.n_ff = NFF; a.n_tok = n; a.topk = TOPK; a.n_expert = NEXP;
         const bool dq2 = td.type == ref::Q2_0;
-        const int gl = 32, gr = 1, gs = 4, ds_ = 4;
+        int gl = 32, gr = 1;
+        const int gs = 4, ds_ = 4;
+        apple7_gu_tile(tgu.type, gl, gr);
         const bool m4 = !m5_layout();
         const int dl = dq2 || (m4 && td.type == ref::Q8_0) ? 8 : 4,
                   dr = dq2 || (m4 && (td.type == ref::Q8_0 || td.type == ref::Q5_1 || td.type == ref::Q5_0)) ? 1 : 2;

@@ -8,6 +8,8 @@
 //   - Resident M1-M4 (is_m5 == false): enables gemv16 for K builds (Q2_K, Q3_K, Q4_K, Q5_K, Q6_K) and IQ3_XXS,
 //     plus IQ3_S and Q2_0 (+19% plain decode / +10% MTP measured on Q3_K & Q4_K_S; +30% on M1 Pro IQ3_XXS #9301).
 //     Leaves Q8_0 / UD-Q8_K_XL and .strata tiers (Compact / Balanced / Ultra) in FP32 unless requested.
+//   - Resident M1 (apple7 == true): IQ4_XS gate/up experts count too (UD-IQ4_XS resident on a 32 GB M1 Pro:
+//     19.0 / 18.4 -> 22.6 / 24.1 tok/s plain decode).  Not measured on M2-M4, which keep the rule above.
 // STRATA_METAL_F16=0 always overrides to FP32; STRATA_METAL_F16=1 always forces FP16.
 
 #include <cctype>
@@ -39,7 +41,7 @@ inline bool f16_auto_for(const std::string& path, bool streaming, bool is_m5) {
 // Expert tensor type codes match ggml/strata quant::Type: Q8_0=8, Q2_K=10, Q3_K=11, Q4_K=12, Q5_K=13, Q6_K=14,
 // IQ3_XXS=18, IQ3_S=21, IQ4_XS=23, Q2_0=29.
 inline bool f16_auto_for_dtypes(const std::string& path, const std::vector<int>& expert_types,
-                                bool streaming, bool is_m5) {
+                                bool streaming, bool is_m5, bool apple7 = false) {
     if (f16_auto_for(path, streaming, is_m5)) return true;
     if (expert_types.empty()) return false;
     size_t n_f16_k_iq3 = 0, n_iq4_xs = 0, n_iq3_s = 0, n_q2_0 = 0, n_q8_0 = 0;
@@ -57,7 +59,8 @@ inline bool f16_auto_for_dtypes(const std::string& path, const std::vector<int>&
     }
     // Resident M1-M4: enable when at least a quarter of routed expert layers are K-quant/IQ3_XXS/IQ3_S/Q2_0
     // and the pack is not predominantly Q8_0 (UD-Q8_K_XL keeps FP32/FQ8).
-    return n_q8_0 * 2 < total && n_f16_k_iq3 * 4 >= total;
+    const size_t n_f16 = n_f16_k_iq3 + (apple7 ? n_iq4_xs : 0);
+    return n_q8_0 * 2 < total && n_f16 * 4 >= total;
 }
 
 }  // namespace strata::metal_engine
