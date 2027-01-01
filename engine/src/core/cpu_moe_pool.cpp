@@ -160,6 +160,21 @@ CpuMoeActivationPlan plan_cpu_moe_activation(const CpuMoeActivationInput& in) no
         return p;
     }
 
+    // 7b. The 16 GiB AD103 class default (nv_defaults.hpp: device_hits_spill_default_card; docs/RTX4080S_16GB.md).  The same plan as
+    //     the user's own STRATA_VERIFY_DEVICE_HITS=1 (rule 5): the card plans its cache's hits itself and the CPU pool computes
+    //     every missed expert, no PCIe share and no calibration.  Only where it was measured: one slot, STRATA_CPU_EXPERTS left
+    //     alone, at least class_devhits_min_workers workers and class_devhits_min_pool_frac of the experts on the card.  Outside
+    //     that the switch is yielded by rule 8, as it is for the cards above 16 GiB.
+    if (in.class_device_hits && !in.user_device_hits && in.batch_slots <= 0 && in.cfg.mode == CpuExpertsMode::Auto &&
+        in.cpu_workers >= in.thr.class_devhits_min_workers && pool_frac >= in.thr.class_devhits_min_pool_frac) {
+        p.cpu_miss_enabled = true;
+        p.self_calibrate = false;
+        p.override_auto_devhits = false;
+        p.initial_pcie_frac = 0.0;
+        p.reason = "STRATA_VERIFY_DEVICE_HITS=1 is this card's default (GPU hits + CPU misses)";
+        return p;
+    }
+
     // 8. Universal Dynamic Spill Mode (Auto or Fixed N):
     //    Applies identically to 8-16 GB cards AND 24-32 GB cards (5090 / 4090 / 3090 / R9700 / B70)
     //    when C1 heavy quants, long context, or C8/C16/C32 concurrent batches spill experts out of VRAM!

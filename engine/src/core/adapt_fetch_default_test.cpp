@@ -213,6 +213,37 @@ int main() {
         CHECK(!in(s_user, "STRATA_DF_PLE") && in(s_user, "STRATA_PF_GDN_DOUBLE_STAGE") && s_user.size() == kSm120Base + kSm120BigExtra + 2 && val("STRATA_DF_PLE") != nullptr &&
               std::string(val("STRATA_DF_PLE")) == "0");
     }
+    {   // a 16 GiB AD103 card (RTX 4080 SUPER: 80 shader units, 16376 MiB reported) takes STRATA_VERIFY_DEVICE_HITS=1 as its class default
+        // on q4_lite and the flag says so; a card above 16 GiB takes the switch without the flag; the user's own value is not the default's
+        const uint64_t v16 = 16376ull << 20;
+        unset_sm120();
+        const auto s16 = apply_nv_defaults(8, 9, v16, 0, false, 80);
+#ifdef STRATA_Q4_LITE
+        CHECK(in(s16, "STRATA_VERIFY_DEVICE_HITS") && val("STRATA_VERIFY_DEVICE_HITS") != nullptr &&
+              std::string(val("STRATA_VERIFY_DEVICE_HITS")) == "1" && device_hits_spill_is_default());
+#else
+        CHECK(!in(s16, "STRATA_VERIFY_DEVICE_HITS") && !device_hits_spill_is_default());
+#endif
+        CHECK(!in(s16, "STRATA_ADAPT_FETCH") && !adapt_fetch_is_default());
+        for (const char* mine : {"0", "1"}) {
+            unset_sm120();
+            put("STRATA_VERIFY_DEVICE_HITS", mine);
+            const auto s_user = apply_nv_defaults(8, 9, v16, 0, false, 80);
+            CHECK(!in(s_user, "STRATA_VERIFY_DEVICE_HITS") && val("STRATA_VERIFY_DEVICE_HITS") != nullptr &&
+                  std::string(val("STRATA_VERIFY_DEVICE_HITS")) == mine && !device_hits_spill_is_default());
+        }
+        unset_sm120();
+        const auto s24 = apply_nv_defaults(8, 9, 24 * GiB, 0, false, 128);
+        CHECK(in(s24, "STRATA_VERIFY_DEVICE_HITS") && !device_hits_spill_is_default());
+        unset_sm120();
+        const auto s16u = apply_nv_defaults(8, 9, v16);   // shader-unit count not given: as before
+        CHECK(!in(s16u, "STRATA_VERIFY_DEVICE_HITS") && !device_hits_spill_is_default());
+        unset_sm120();
+        put("STRATA_SM89_PERF", "0");
+        const auto s_off = apply_nv_defaults(8, 9, v16, 0, false, 80);
+        CHECK(s_off.empty() && val("STRATA_VERIFY_DEVICE_HITS") == nullptr && !device_hits_spill_is_default());
+        unset("STRATA_SM89_PERF");
+    }
     unset_sm120();
     if (fails == 0) std::printf("adapt_fetch_default_test: ok\n");
     return fails == 0 ? 0 : 1;

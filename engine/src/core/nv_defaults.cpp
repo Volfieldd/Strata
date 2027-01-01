@@ -58,6 +58,12 @@ bool adapt_fetch_default_card(int major, int minor, uint64_t vram_bytes) {
     return false;
 }
 
+bool device_hits_spill_default_card(int major, int minor, uint64_t vram_bytes, int sm_count) {
+    if (strata::cc_of(major, minor) != 89) return false;
+    if (sm_count < kDeviceHitsSpillMinSms || sm_count > kDeviceHitsSpillMaxSms) return false;
+    return vram_bytes > kAdaptFetchLowVramBytes && vram_bytes <= kAdaptFetchMaxVramBytes;
+}
+
 bool sm75_tensor_core_card(const char* name) {
     // Allowlist only: an unknown sm_75 name keeps the pre-0.2.34 path rather than take a table measured on RTX 20.
     return icontains(name, "RTX 20") || icontains(name, "TITAN RTX") || icontains(name, "Quadro RTX") ||
@@ -254,6 +260,10 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
 #endif
         if (adapt_fetch_default_card(major, minor, main_vram_bytes)) t.push_back({"STRATA_ADAPT_FETCH", "2"});
         else if (main_vram_bytes > kAdaptFetchMaxVramBytes) t.push_back({"STRATA_VERIFY_DEVICE_HITS", "1"});
+#ifdef STRATA_Q4_LITE
+        // A 16 GiB AD103 card (RTX 4080 SUPER measured on this shape, docs/RTX4080S_16GB.md): between the two lines above it got neither switch.
+        else if (device_hits_spill_default_card(major, minor, main_vram_bytes, main_sm_count)) t.push_back({"STRATA_VERIFY_DEVICE_HITS", "1"});
+#endif
     } else if (ac == NvArchClass::Hopper) {
         // Hopper datacenter (NVIDIA H100 / H200 / GH200, sm_90).
         if (off("STRATA_SM90_PERF") || defaults026) return t;
@@ -635,7 +645,7 @@ std::vector<std::string> apply_nv_defaults(int major, int minor, uint64_t main_v
     apply_fill_set(ac, main_sm_count);
 #endif
     std::vector<std::string> set;
-    bool fetch_set = false, split_set = false;
+    bool fetch_set = false, split_set = false, devhits_set = false;
 #ifdef STRATA_Q4_LITE
     bool spec_cost_set = false;
 #endif
@@ -649,12 +659,14 @@ std::vector<std::string> apply_nv_defaults(int major, int minor, uint64_t main_v
         set.push_back(kv.first);
         if (kv.first == "STRATA_ADAPT_FETCH") fetch_set = true;
         if (kv.first == "STRATA_GDN_SPLIT") split_set = true;
+        if (kv.first == "STRATA_VERIFY_DEVICE_HITS") devhits_set = true;
 #ifdef STRATA_Q4_LITE
         if (kv.first == "STRATA_SPEC_COST") spec_cost_set = true;
 #endif
     }
     adapt_fetch_default_flag() = fetch_set;
     gdn_split_default_flag() = split_set;
+    device_hits_spill_default_flag() = devhits_set && device_hits_spill_default_card(major, minor, main_vram_bytes, main_sm_count);
 #ifdef STRATA_Q4_LITE
     spec_cost_default_flag() = spec_cost_set;
 #endif

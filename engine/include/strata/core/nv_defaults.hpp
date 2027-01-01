@@ -41,6 +41,18 @@ constexpr uint64_t kAdaptFetchLowVramBytes = 13ull << 30;
 /// (cudaDeviceProp::totalGlobalMem; 0 = unknown, which is no).  Not about the environment: the off switches are in nv_default_env.
 bool adapt_fetch_default_card(int major, int minor, uint64_t vram_bytes);
 
+/// STRATA_VERIFY_DEVICE_HITS=1 as the default of a 16 GiB AD103 card whose cache does not hold every expert.  The sm_89 table gives
+/// STRATA_ADAPT_FETCH=2 up to kAdaptFetchLowVramBytes and STRATA_VERIFY_DEVICE_HITS=1 above kAdaptFetchMaxVramBytes; a 16 GB card
+/// reports just under 16 GiB and got neither.  The class: compute capability 8.9, kDeviceHitsSpillMinSms to kDeviceHitsSpillMaxSms
+/// shader units (RTX 4070 Ti SUPER 66, RTX 4080 76, RTX 4080 SUPER 80; AD102 starts at 114), more than kAdaptFetchLowVramBytes and at
+/// most kAdaptFetchMaxVramBytes.  Measured on one card of it, an RTX 4080 SUPER with a Ryzen 7 7800X3D (docs/RTX4080S_16GB.md): the
+/// switch set by hand, so the engine plans the cache's hits on the card and the processor computes every missed expert.  The engine's
+/// CPU-miss plan (cpu_moe_pool.hpp: class_device_hits) takes that path for the class inside what was measured and yields the switch
+/// outside it, as it does for the cards above 16 GiB.  `sm_count` is cudaDeviceProp::multiProcessorCount; 0 = unknown, which is no.
+constexpr int kDeviceHitsSpillMinSms = 64;
+constexpr int kDeviceHitsSpillMaxSms = 113;
+bool device_hits_spill_default_card(int major, int minor, uint64_t vram_bytes, int sm_count);
+
 /// Whether an sm_75 (Turing) card has FP16 tensor cores: RTX 20, TITAN RTX, Quadro RTX and Tesla T-series.  GTX 16
 /// (TU116/TU117), Quadro T/T1000/T2000/T400/T600/T1200, MX450/MX550 and unknown names return false.  The numerics-
 /// changing sm_75 default table was measured on an RTX 2060 SUPER and is left off the cards without tensor cores.
@@ -72,6 +84,11 @@ inline int& nv8211_main_card_flag() { static int v = -1; return v; }
 /// (Inline, so a build that does not link nv_defaults.cpp - Metal, SYCL - still compiles the engine's lines: it reads false there.)
 inline bool& adapt_fetch_default_flag() { static bool v = false; return v; }
 inline bool adapt_fetch_is_default() { return adapt_fetch_default_flag(); }
+
+/// Whether apply_nv_defaults put STRATA_VERIFY_DEVICE_HITS in the environment for a card of device_hits_spill_default_card (the
+/// class default, not the user's setting and not the above-16-GiB default): the engine passes it to its CPU-miss plan.
+inline bool& device_hits_spill_default_flag() { static bool v = false; return v; }
+inline bool device_hits_spill_is_default() { return device_hits_spill_default_flag(); }
 
 /// Whether apply_nv_defaults put STRATA_GDN_SPLIT in the environment (the sm_70 table), as opposed to the user's own setting.
 inline bool& gdn_split_default_flag() { static bool v = false; return v; }

@@ -5758,6 +5758,8 @@ int main(int argc, char** argv) {
 #endif
     bool auto_device_hits_env = false;
     (void) auto_device_hits_env;
+    bool class_device_hits_env = false;   // the 16 GiB AD103 default of that switch (nv_defaults.hpp: device_hits_spill_default_card)
+    (void) class_device_hits_env;
     bool kq_line_fused = false;
     (void) kq_line_fused;
 #if !defined(STRATA_USE_HIP) && !defined(STRATA_GPU_METAL)
@@ -5840,6 +5842,7 @@ int main(int argc, char** argv) {
                 if (!user_device_hits_env) {
                     const char* dh_after = std::getenv("STRATA_VERIFY_DEVICE_HITS");
                     auto_device_hits_env = (dh_after != nullptr && std::atoi(dh_after) != 0);
+                    class_device_hits_env = auto_device_hits_env && strata::core::device_hits_spill_is_default();
                 }
                 strata::core::apply_spec_adapt_default(m0, n0);
             } else if (nd > 1) {
@@ -23700,6 +23703,7 @@ int main(int argc, char** argv) {
         moe_in.user_device_hits   = user_device_hits_env && (::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS") != nullptr &&
                                     std::atoi(::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS")) != 0);
         moe_in.auto_device_hits   = auto_device_hits_env;
+        moe_in.class_device_hits  = class_device_hits_env && native_pack && o.layer_split.empty() && o.peer_device < 0;
         moe_in.pcie_frac_old      = pfd_old_serve;
         moe_in.k_rule_on          = k_rule_serve;
 #if defined(STRATA_USE_HIP)
@@ -43406,6 +43410,7 @@ int main(int argc, char** argv) {
             cli_in.user_device_hits   = user_device_hits_env && (::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS") != nullptr &&
                                         std::atoi(::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS")) != 0);
             cli_in.auto_device_hits   = auto_device_hits_env;
+            cli_in.class_device_hits  = class_device_hits_env && native_pack && o.layer_split.empty() && o.peer_device < 0;
             cli_in.k_rule_on          = strata::pcie_k_rule_default(spill_discrete_gpu(), strata::qwen_defaults_026(),
                                                                     ::strata::program::RuntimeConfig::value("STRATA_PCIE_K_RULE"));
             cli_in.fallback_pcie_frac = o.pcie_frac;

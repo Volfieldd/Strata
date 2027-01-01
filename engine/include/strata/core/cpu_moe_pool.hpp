@@ -49,6 +49,8 @@ struct CpuMoePolicyThresholds {
     double share_ceiling    = 0.95;   ///< Upper clamp for hybrid CPU+PCIe share before DMA-only jump
     double share_floor      = 0.10;   ///< Lower clamp for non-zero hybrid PCIe share
     int    batch_dma_max_rows = 4;    ///< Never drop CPU workers (pcie_frac=1.0) on wide batches where misses exceed staging_cap
+    int    class_devhits_min_workers = 8;        ///< class_device_hits: the fewest CPU-miss workers it was measured with (7 pool workers + the host thread)
+    double class_devhits_min_pool_frac = 0.60;   ///< class_device_hits: faster at 0.62 of the experts on the card and above, slower at 0.39 and below
 };
 
 struct CpuMoeActivationInput {
@@ -66,6 +68,7 @@ struct CpuMoeActivationInput {
     bool   pcie_capable        = true;  ///< false when host experts are not PCIe-DMA-accessible (e.g. SYCL xe without --stream-experts)
     bool   user_device_hits    = false; ///< true ONLY when user explicitly set STRATA_VERIFY_DEVICE_HITS
     bool   auto_device_hits    = false; ///< true when per-arch defaults auto-injected STRATA_VERIFY_DEVICE_HITS=1
+    bool   class_device_hits   = false; ///< true when that default is the 16 GiB AD103 one (nv_defaults.hpp: device_hits_spill_default_card), native pack, one card
     bool   pcie_frac_old       = false; ///< STRATA_PCIE_FRAC_DEFAULT=old
     bool   k_rule_on           = true;  ///< pcie_k_rule_default(...)
     bool   hip_build           = false;

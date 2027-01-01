@@ -264,6 +264,33 @@ int main() {
         CHECK(t24.size() == ada_base + 2 + q4n && find(t24, "STRATA_VERIFY_DEVICE_HITS") && find(t24, "STRATA_VHEAD_BITPLANE"));
 #endif
         CHECK(!find(t24, "STRATA_ADAPT_FETCH"));
+        {   // a 16 GiB AD103 card (RTX 4080 SUPER: 80 shader units, 16376 MiB reported) is in neither range above and takes
+            // STRATA_VERIFY_DEVICE_HITS=1 on q4_lite (docs/RTX4080S_16GB.md); the engine's CPU-miss plan decides when it is used
+            const uint64_t v16 = 16376ull << 20;
+            CHECK(device_hits_spill_default_card(8, 9, v16, 80));
+            CHECK(device_hits_spill_default_card(8, 9, v16, 76) && device_hits_spill_default_card(8, 9, v16, 66));   // RTX 4080, RTX 4070 Ti SUPER
+            CHECK(device_hits_spill_default_card(8, 9, 16ull << 30, 80));
+            CHECK(!device_hits_spill_default_card(8, 9, v16, 0));            // shader-unit count not known
+            CHECK(!device_hits_spill_default_card(8, 9, v16, 34));           // RTX 4060 Ti 16 GB (AD106): not measured
+            CHECK(!device_hits_spill_default_card(8, 9, v16, 128));          // AD102
+            CHECK(!device_hits_spill_default_card(8, 9, 12ull << 30, 80));   // STRATA_ADAPT_FETCH's range
+            CHECK(!device_hits_spill_default_card(8, 9, 24ull << 30, 80));   // the above-16-GiB range
+            CHECK(!device_hits_spill_default_card(8, 9, 0, 80));             // memory not known
+            CHECK(!device_hits_spill_default_card(8, 6, v16, 80) && !device_hits_spill_default_card(12, 0, v16, 80));
+            const auto t16 = nv_default_env(8, 9, false, v16, 0, false, 80);
+#ifdef STRATA_Q4_LITE
+            CHECK(find(t16, "STRATA_VERIFY_DEVICE_HITS") && *find(t16, "STRATA_VERIFY_DEVICE_HITS") == "1");
+#else
+            CHECK(!find(t16, "STRATA_VERIFY_DEVICE_HITS"));
+#endif
+            CHECK(!find(t16, "STRATA_ADAPT_FETCH") && !find(t16, "STRATA_DF2_TREE16_CAL"));
+            const auto t16u = nv_default_env(8, 9, false, v16);   // shader-unit count not given: as before
+            CHECK(!find(t16u, "STRATA_VERIFY_DEVICE_HITS") && !find(t16u, "STRATA_ADAPT_FETCH"));
+            CHECK(!find(nv_default_env(8, 9, false, v16, 0, false, 34), "STRATA_VERIFY_DEVICE_HITS"));
+            put("STRATA_SM89_PERF", "0");
+            CHECK(nv_default_env(8, 9, false, v16, 0, false, 80).empty());
+            unset("STRATA_SM89_PERF");
+        }
         CHECK(nv_default_env(8, 9, true).empty());
         put("STRATA_SM89_PERF", "0");
         CHECK(nv_default_env(8, 9, false).empty());

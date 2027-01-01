@@ -294,6 +294,70 @@ int main() {
         CHECK(pool.calibrating());  // A10 (#11311): periodic 256..1024-window re-probe stays active
     }
 
+    // 14. The 16 GiB AD103 class default of STRATA_VERIFY_DEVICE_HITS (nv_defaults.hpp: device_hits_spill_default_card): the user's
+    //     plan inside what was measured on an RTX 4080 SUPER with a Ryzen 7 7800X3D (docs/RTX4080S_16GB.md), the spill plan outside it
+    {
+        CpuMoeActivationInput in;
+        in.pool_frac = 0.862;          // 8,863 of 10,240 experts on the card
+        in.link_gbs = 26.8;
+        in.cpu_workers = 8;            // 7 pool workers + the host thread
+        in.auto_device_hits = true;
+        in.class_device_hits = true;
+        auto p = plan_cpu_moe_activation(in);
+        CHECK(!p.dormant && p.cpu_miss_enabled && !p.self_calibrate && !p.override_auto_devhits);
+        CHECK(near(p.initial_pcie_frac, 0.0));
+
+        auto q = in;
+        q.pool_frac = 0.615;           // the smallest cache where it measured faster
+        p = plan_cpu_moe_activation(q);
+        CHECK(p.cpu_miss_enabled && !p.self_calibrate && near(p.initial_pcie_frac, 0.0));
+
+        q = in;
+        q.pool_frac = 0.39;            // measured slower there (and at 0.17): the spill plan keeps its PCIe share
+        p = plan_cpu_moe_activation(q);
+        CHECK(p.cpu_miss_enabled && p.self_calibrate && p.override_auto_devhits && p.initial_pcie_frac >= 0.10);
+
+        q = in;
+        q.cpu_workers = 6;             // fewer workers than it was measured with
+        p = plan_cpu_moe_activation(q);
+        CHECK(p.self_calibrate && p.override_auto_devhits && p.initial_pcie_frac >= 0.10);
+
+        q = in;
+        q.class_device_hits = false;   // the above-16-GiB default: yielded when experts spill, as before
+        p = plan_cpu_moe_activation(q);
+        CHECK(p.self_calibrate && p.override_auto_devhits && p.initial_pcie_frac >= 0.10);
+
+        q = in;
+        q.batch_slots = 8;             // batch slots were not measured
+        p = plan_cpu_moe_activation(q);
+        CHECK(p.self_calibrate && p.override_auto_devhits);
+
+        q = in;
+        q.cfg = parse_cpu_experts_env("12");   // the user chose the workers: the spill plan, with calibration
+        p = plan_cpu_moe_activation(q);
+        CHECK(p.self_calibrate && p.worker_override == 12);
+
+        q = in;
+        q.cfg = parse_cpu_experts_env("0");    // the user's switches still win
+        CHECK(near(plan_cpu_moe_activation(q).initial_pcie_frac, 1.0));
+        q = in;
+        q.pcie_explicit = true;
+        q.explicit_pcie_frac = 0.40;
+        CHECK(near(plan_cpu_moe_activation(q).initial_pcie_frac, 0.40));
+        q = in;
+        q.pcie_frac_old = true;
+        q.fallback_pcie_frac = 0.55;
+        p = plan_cpu_moe_activation(q);
+        CHECK(!p.self_calibrate && near(p.initial_pcie_frac, 0.55));
+        q = in;
+        q.deterministic = true;
+        CHECK(near(plan_cpu_moe_activation(q).initial_pcie_frac, 1.0));
+
+        q = in;
+        q.pool_frac = 1.0;             // every expert on the card: dormant, as before
+        CHECK(plan_cpu_moe_activation(q).dormant);
+    }
+
     if (fails == 0) std::printf("cpu_moe_pool_test: ok\n");
     return fails == 0 ? 0 : 1;
 }
