@@ -7899,8 +7899,10 @@ int main(int argc, char** argv) {
     // from planning its hits on the card.  The serve and generate paths add what is known later (helper cards, a peer tier, the swap space).
     auto class_device_hits_run = [&]() {
         const char* ps = ::strata::program::RuntimeConfig::value("STRATA_PCIE_START");
+        const char* pfd_class = ::strata::program::RuntimeConfig::value("STRATA_PCIE_FRAC_DEFAULT");
         return class_device_hits_env && native_pack && !pcie_given && !multi_gpu && o.layer_split.empty() && o.peer_device < 0 &&
-               o.batch <= 0 && !o.spec_split && !pcie_balance() && !(ps != nullptr && std::strcmp(ps, "old") == 0);
+               o.batch <= 0 && !o.spec_split && !pcie_balance() && !(ps != nullptr && std::strcmp(ps, "old") == 0) &&
+               !(pfd_class != nullptr && std::strcmp(pfd_class, "old") == 0);
     };
     // the canonical Q2_0 pack's CPU kernels are AVX-512 only; a native pack runs on AVX2 CPUs as well
     if (!native_pack) {
@@ -23713,7 +23715,7 @@ int main(int argc, char** argv) {
         moe_in.auto_device_hits   = auto_device_hits_env;
         moe_in.class_device_hits  = class_device_hits_run() && d_res != nullptr && stages.empty() && !peer.valid() && !remote_opt &&
                                     drive.d.remote_count == 0 && !o.adapt_async && o.pipeline_windows <= 0 && !adapt_overlap() &&
-                                    fs_swap == nullptr;
+                                    fs_swap == nullptr && !kqp_spill_on;
         moe_in.pcie_frac_old      = pfd_old_serve;
         moe_in.k_rule_on          = k_rule_serve;
 #if defined(STRATA_USE_HIP)
@@ -43421,7 +43423,7 @@ int main(int argc, char** argv) {
                                         std::atoi(::strata::program::RuntimeConfig::value("STRATA_VERIFY_DEVICE_HITS")) != 0);
             cli_in.auto_device_hits   = auto_device_hits_env;
             cli_in.class_device_hits  = class_device_hits_run() && d_res != nullptr && drive.d.peer == nullptr &&
-                                        drive.d.remote_count == 0 && drive.d.fs == nullptr;
+                                        drive.d.remote_count == 0 && drive.d.fs == nullptr && !kqp_spill_on;
             cli_in.k_rule_on          = strata::pcie_k_rule_default(spill_discrete_gpu(), strata::qwen_defaults_026(),
                                                                     ::strata::program::RuntimeConfig::value("STRATA_PCIE_K_RULE"));
             cli_in.fallback_pcie_frac = o.pcie_frac;
